@@ -81,7 +81,7 @@ class Ranger(optimizer.Optimizer):
                     reference_variable=tf.cast(var, 'float32'), name="exp_avg_sq"
                 )
             )
-            self.slow_buffer.append(tf.Variable(tf.identity(var)))
+            self.slow_buffer.append(tf.Variable(var))
             self.step.append(0)
 
     def update_step(self, gradient, variable, learning_rate):
