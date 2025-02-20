@@ -121,7 +121,7 @@ class AdaNorm(optimizer.Optimizer):
                 'AdaNorm does not support sparse gradients')
         
         if self.weight_decouple:
-            variable.assign(variable * (1.0 - self.weight_decay_ * lr))
+            variable.assign(variable * (1.0 - self.weight_decay_ * (1.0 if self.fixed_decay else lr)))
         elif self.weight_decay_ > 0.0:
             gradient.assign_add(variable * self.weight_decay_)
         
