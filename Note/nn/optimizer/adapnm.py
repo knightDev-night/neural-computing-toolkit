@@ -155,6 +155,8 @@ class AdaPNM(optimizer.Optimizer):
             exp_grad_norm = self.exp_grad_norm[self._get_variable_index(variable)]
             exp_grad_norm.assign(exp_grad_norm * self.r + grad_norm * (1.0 - self.r))
             s_grad = gradient * exp_grad_norm / grad_norm if tf.get_static_value(exp_grad_norm > grad_norm) else gradient
+        else:
+            s_grad = gradient
         
         exp_avg_sq = self.exp_avg_sq[self._get_variable_index(variable)]
         exp_avg.assign(exp_avg * self.beta1 ** 2 + s_grad * (1.0 - self.beta1 ** 2))  # fmt: skip
