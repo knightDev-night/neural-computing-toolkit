@@ -22,7 +22,7 @@ class BaseNode:
         """ (Q) Calculate the average value of this node """
         if self.visit_count == 0:
             return 0
-        return self.value_sum / self.visit_count
+        return self.value_sum / tf.cast(self.visit_count, self.value_sum.dtype)
 
     def is_expanded(self):
         """ Check if this node has been fully expanded """
