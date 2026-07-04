@@ -42,7 +42,7 @@ class Model_new(nn.Model):
 
 
 class Model(nn.Model):
-    def __init__(self, input_dim: int, n_train_samples: int, trained_param):
+    def __init__(self, input_dim: int, n_train_samples: int, trained_param, kl_threshold: float):
         self.Model_trained = Model_trained(input_dim, n_train_samples)
         nn.assign_param(self.Model_trained.param, trained_param)
         self.Model_new = Model_new(input_dim, n_train_samples + 1)
@@ -53,6 +53,7 @@ class Model(nn.Model):
         self.param = [self.Model_new.param, [self.Model_new.param[-2][:, -1:], self.Model_new.param[-1][-1:]]]
         self.svd_k = tf.Variable(7)
         self.sv_threshold = 1e-7
+        self.kl_threshold = tf.constant(kl_threshold, dtype=tf.float32)
 
     # ------------------------------------------------------------------
     def __call__(self, x):
@@ -79,13 +80,18 @@ class Model(nn.Model):
         )                                                           # [B, 11]
         q  = q_full[:, :10]
 
-        kl = tf.reduce_mean(
-            tf.reduce_sum(
-                p * (tf.math.log(p + 1e-8) - tf.math.log(q + 1e-8)),
-                axis=-1
-            )
-        )
-        kl_weight = tf.stop_gradient(kl)                           # pure scaling factor, no gradient
+        kl_per_sample = tf.reduce_sum(
+            p * (tf.math.log(p + 1e-8) - tf.math.log(q + 1e-8)),
+            axis=-1
+        )                                                      
+
+        kl_per_sample_detached = tf.stop_gradient(kl_per_sample)
+
+        mask = tf.cast(kl_per_sample_detached > self.kl_threshold, kl_per_sample.dtype)
+        gated_kl_per_sample = kl_per_sample_detached + mask * (kl_per_sample - kl_per_sample_detached)  # [B]
+
+        kl = tf.reduce_mean(gated_kl_per_sample)
+        kl_weight = tf.reduce_mean(kl_per_sample_detached)      # pure scaling factor, no gradient
 
         # ----------------------------------------------------------------
         # Parameter difference norm penalty (gradients flow only through Model_new.param)
@@ -118,14 +124,20 @@ class Model(nn.Model):
 
             k = tf.minimum(self.svd_k, tf.minimum(rows, cols))
 
-            _, u_param, _ = tf.linalg.svd(p_t_2d,  full_matrices=False)
-            _, u_copy,  _ = tf.linalg.svd(p_n_2d, full_matrices=False)
+            s_param, u_param, v_param = tf.linalg.svd(p_t_2d,  full_matrices=False)
+            s_param, u_copy,  v_param = tf.linalg.svd(p_n_2d, full_matrices=False)
 
             u_param = u_param[:, :k]    # [rows, k]
             u_copy  = u_copy[:,  :k]    # [rows, k]
+            s_param = u_param[:, :k]    # [rows, k]
+            s_copy  = u_copy[:,  :k]    # [rows, k]
+            v_param = u_param[:, :k]    # [rows, k]
+            v_copy  = u_copy[:,  :k]    # [rows, k]
             
-            s_param = compute_covariance(u_param)
-            s_copy = compute_covariance(u_copy)
+            approx_param = tf.matmul(u_param, tf.matmul(tf.linalg.diag(s_param), v_param, adjoint_b=True))
+            approx_copy = tf.matmul(u_copy, tf.matmul(tf.linalg.diag(s_copy), v_copy, adjoint_b=True))
+            s_param = compute_covariance(approx_param)
+            s_copy = compute_covariance(approx_copy)
 
             M = tf.matmul(s_param, s_copy)
 
@@ -136,7 +148,7 @@ class Model(nn.Model):
 
             penalty = penalty + diff_norm
 
-        return [loss + self.lambda_param * kl_weight * param_penalty, kl]
+        return loss + kl + self.lambda_param * kl_weight * param_penalty
 
     # ------------------------------------------------------------------
     # Soft update: Model_new ← τ · Model_trained + (1-τ) · Model_new
