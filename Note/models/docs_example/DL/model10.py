@@ -121,12 +121,8 @@ class Model(nn.Model):
             u_param = u_param[:, :k]    # [rows, k]
             u_copy  = u_copy[:,  :k]    # [rows, k]
 
-            M = tf.matmul(u_param, u_copy, transpose_a=True)
-
             k_f = tf.cast(k, tf.float32)
-            diff_norm = tf.sqrt(
-                tf.maximum(2.0 * k_f - 2.0 * tf.reduce_sum(M * M), 1e-12)
-            )
+            diff_norm = tf.norm(u_param - u_copy)
 
             penalty = penalty + diff_norm
 
